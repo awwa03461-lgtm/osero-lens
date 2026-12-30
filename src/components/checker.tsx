@@ -25,7 +25,11 @@ export function Checker() {
       setReport(body); history.replaceState(null, '', `#${address}`); requestAnimationFrame(() => out.current?.focus({ preventScroll: true }));
     } catch { if (mine === seq.current) setError('No connection to Osero Lens. Check your internet and try again.'); } finally { if (mine === seq.current) setBusy(false); }
   };
-  useEffect(() => { const h = location.hash.slice(1); if (VALID.test(h)) { setText(h); void check(h); } }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    // An address in the link is checked on arrival, and again when the link changes on an open page.
+    const read = () => { const h = location.hash.slice(1); if (VALID.test(h)) { setText(h); void check(h); } };
+    read(); window.addEventListener('hashchange', read); return () => window.removeEventListener('hashchange', read);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   return <>
     <form className="ask" onSubmit={(e) => { e.preventDefault(); void check(text); }} noValidate>
       <label className="field">Wallet address<input className="mono" value={text} onChange={(e) => setText(e.target.value)} placeholder="0x…" autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false} aria-invalid={!!error} aria-describedby={error ? 'check-error' : undefined} /></label>
