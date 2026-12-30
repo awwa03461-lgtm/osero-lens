@@ -14,7 +14,16 @@ const num = (v: unknown): number => {
 };
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-export interface HyperSyncOptions { token: string; fetch?: typeof fetch; attempts?: number; timeoutMs?: number; backoffMs?: number; baseUrl?: (n: Network) => string }
+export interface HyperSyncOptions { token: string; fetch?: typeof fetch; attempts?: number; timeoutMs?: number; backoffMs?: number; /** Keep waiting for a used-up rate budget until this moment (ms). Default: do not wait. */ waitUntil?: number; onWait?: (seconds: number) => void; baseUrl?: (n: Network) => string }
+
+/** The budget is counted per 60 seconds. Headers are optional, so a full window is the fallback. */
+export function rateWaitMs(h: Headers, now = Date.now()): number {
+  for (const k of ['retry-after', 'x-ratelimit-reset']) {
+    const v = Number(h.get(k) ?? NaN);
+    if (Number.isFinite(v) && v >= 0) return Math.min(65_000, Math.max(1000, (v > 1e9 ? v * 1000 - now : v * 1000) + 1000));
+  }
+  return 61_000;
+}
 
 /** Reads event logs. Each page states how far it got, so a caller can stop anywhere and continue later. */
 export class HyperSync {
@@ -24,12 +33,17 @@ export class HyperSync {
   private async request(url: string, init: RequestInit): Promise<any> {
     const attempts = this.o.attempts ?? 6;
     let last: unknown;
-    for (let i = 0; i < attempts; i++) {
-      if (i) await sleep((this.o.backoffMs ?? 800) * 2 ** (i - 1));
+    for (let i = 0, waited = false; i < attempts; i++) {
+      if (i && !waited) await sleep((this.o.backoffMs ?? 800) * 2 ** (i - 1));
+      waited = false;
       try {
         const res = await (this.o.fetch ?? fetch)(url, { ...init, signal: AbortSignal.timeout(this.o.timeoutMs ?? 45_000), cache: 'no-store' });
         if (res.ok) return await res.json();
         if (res.status === 401 || res.status === 403) throw new SourceError('HyperSync refused the API token', false, res.status);
+        if (res.status === 429 && this.o.waitUntil) {
+          const ms = this.o.backoffMs === 1 ? 1 : rateWaitMs(res.headers);
+          if (Date.now() + ms < this.o.waitUntil) { this.o.onWait?.(Math.round(ms / 1000)); await sleep(ms); i--; waited = true; continue; }
+        }
         const retryable = res.status === 429 || res.status >= 500;
         throw new SourceError(`HyperSync answered ${res.status}`, retryable, res.status);
       } catch (e) {

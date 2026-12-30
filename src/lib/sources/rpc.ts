@@ -31,23 +31,29 @@ export class Rpc {
     return out;
   }
   private async batch(n: Network, reqs: Req[]): Promise<any[]> {
-    let last = 'no provider configured';
+    const seen = new Map<string, string>();
     for (let round = 0; round < 2; round++) for (const url of this.urls(n)) {
       try {
-        const res = await (this.o.fetch ?? fetch)(url, {
-          method: 'POST', headers: { 'content-type': 'application/json' }, cache: 'no-store', signal: AbortSignal.timeout(this.o.timeoutMs ?? 15_000),
-          body: JSON.stringify(reqs.map((r, id) => ({ jsonrpc: '2.0', id, ...r }))),
-        });
-        if (!res.ok) { last = `answered ${res.status}`; continue; }
-        const body = await res.json();
-        const byId = new Map<number, any>((Array.isArray(body) ? body : [body]).map((x: any) => [Number(x.id), x]));
-        const results = reqs.map((_, id) => byId.get(id));
-        const bad = results.find((r) => !r || r.error || r.result === undefined || r.result === null);
-        if (bad !== undefined || results.some((r) => !r)) { last = bad?.error?.message ?? 'returned an incomplete batch'; continue; }
-        return results.map((r) => r.result);
-      } catch (e) { last = (e as Error).message; }
+        // Free endpoints accept different batch sizes; a large request is split to fit each one.
+        const size = /drpc\.org/.test(url) ? 3 : /publicnode\.com/.test(url) || process.env.RPC_URL_TEMPLATE ? reqs.length : 10, out: any[] = [];
+        for (let i = 0; i < reqs.length; i += size) out.push(...(await this.send(url, reqs.slice(i, i + size))));
+        return out;
+      } catch (e) { seen.set(new URL(url).hostname, (e as Error).message.slice(0, 90)); }
     }
-    throw new SourceError(`${n.label} node: ${last.slice(0, 160)}`, true);
+    throw new SourceError(`${n.label} nodes failed (${[...seen].map(([h, m]) => `${h}: ${m}`).join('; ') || 'none configured'})`, true);
+  }
+  private async send(url: string, reqs: Req[]): Promise<any[]> {
+    const res = await (this.o.fetch ?? fetch)(url, {
+      method: 'POST', headers: { 'content-type': 'application/json' }, cache: 'no-store', signal: AbortSignal.timeout(this.o.timeoutMs ?? 15_000),
+      body: JSON.stringify(reqs.map((r, id) => ({ jsonrpc: '2.0', id, ...r }))),
+    });
+    if (!res.ok) throw new Error(`answered ${res.status} ${(await res.text().catch(() => '')).replace(/\s+/g, ' ').slice(0, 70)}`.trim());
+    const body = await res.json();
+    const byId = new Map<number, any>((Array.isArray(body) ? body : [body]).map((x: any) => [Number(x.id), x]));
+    const results = reqs.map((_, id) => byId.get(id));
+    const bad = results.find((r) => !r || r.error || r.result === undefined || r.result === null);
+    if (bad !== undefined || results.some((r) => !r)) throw new Error(bad?.error?.message ?? 'returned an incomplete batch');
+    return results.map((r) => r.result);
   }
   async one(n: Network, method: string, params: unknown[]): Promise<any> { return (await this.many(n, [{ method, params }]))[0]; }
   calls(n: Network, items: { to: string; data: string }[], block: number | 'latest' = 'latest'): Promise<string[]> {

@@ -1,6 +1,6 @@
 import type { Db } from '../server/db';
 import { NETWORKS, NETWORK_IDS, HISTORY_START, type Network } from '../lib/registry';
-import type { HyperSync } from '../lib/sources/hypersync';
+import { SourceError, type HyperSync } from '../lib/sources/hypersync';
 import type { Rpc } from '../lib/sources/rpc';
 import { decodeTag, decodeTransfer, isFamily, isOsero, marketFilters, tagFilters, transferFilters, type TagEvent } from '../lib/sources/events';
 import { buildMarket } from '../lib/valuation';
@@ -114,7 +114,8 @@ export async function pruneSnapshots(db: Db) {
 }
 export async function syncAll(c: Ctx): Promise<{ complete: boolean; failed: string[] }> {
   const failed: string[] = []; let complete = true;
-  await syncMarket(c).catch((e) => { failed.push(`market: ${e.message}`); });
+  // Tag Check needs the savings-rate history, so a new database gets it first. Publishing refreshes it every run.
+  if (!(await c.db.q("select 1 from snapshots where kind = 'market' limit 1")).length) await syncMarket(c).catch((e) => { failed.push(`market: ${e.message}`); });
   for (const id of NETWORK_IDS) {
     const n = NETWORKS[id];
     try {
@@ -122,7 +123,10 @@ export async function syncAll(c: Ctx): Promise<{ complete: boolean; failed: stri
       await markContracts(c, n);
     } catch (e) {
       // One network failing must not stop the others; its cursor stays where the last commit left it.
-      complete = false; failed.push(`${n.label}: ${(e as Error).message}`);
+      complete = false;
+      // A used-up rate budget is a pause, not a fault.
+      if (e instanceof SourceError && e.status === 429) c.log(`${n.label}: rate budget used up, continuing in the next run`);
+      else failed.push(`${n.label}: ${(e as Error).message}`);
       await c.db.q('update streams set last_error = $2, updated_at = now() where id = $1', [`tags:${n.id}`, (e as Error).message.slice(0, 300)]);
     }
   }

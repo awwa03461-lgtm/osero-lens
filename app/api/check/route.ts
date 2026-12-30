@@ -23,7 +23,7 @@ export async function POST(req: NextRequest) {
   const market = await getMarket();
   if (!market) return reply({ error: 'The savings rate history is not loaded yet. Tag Check opens after the first sync.' }, 503);
 
-  const wallet = address.toLowerCase(), deadline = Date.now() + 45_000, hs = new HyperSync({ token, attempts: 2, timeoutMs: 20_000 });
+  const wallet = address.toLowerCase(), deadline = Date.now() + 45_000, hs = new HyperSync({ token, attempts: 2, timeoutMs: 20_000, waitUntil: deadline });
   const cached = new Map<number, NetworkLogs & { at: number }>(), db = await siteDb()?.catch(() => null);
   if (db) for (const r of await db.q('select chain_id, scanned_to, logs, complete, updated_at from lookup_cache where wallet = $1', [wallet]).catch(() => [])) cached.set(r.chain_id, { logs: r.logs, scannedTo: Number(r.scanned_to), complete: r.complete, at: new Date(r.updated_at).getTime() });
   const parts = await Promise.all(NETWORK_IDS.map(async (id) => {

@@ -1,5 +1,5 @@
 import type { Ctx } from './sync';
-import { coverage, saveSnapshot } from './sync';
+import { coverage, saveSnapshot, syncMarket, syncTags, syncTransfers } from './sync';
 import { NETWORKS, NETWORK_IDS, HISTORY_START, CODE_RANGE, type Network } from '../lib/registry';
 import { buildCapital, type WalletLedger, type CapitalSnapshot } from '../lib/capital';
 import { SusdsRate, type MarketData } from '../lib/valuation';
@@ -25,26 +25,48 @@ export async function loadLedgers(c: Ctx): Promise<WalletLedger[]> {
   return [...map.values()];
 }
 
-/** The balance rebuilt from events must equal `balanceOf` for every tracked wallet at the same block. */
-export async function reconcileBalances(c: Ctx, ledgers: WalletLedger[]): Promise<Gate> {
+/**
+ * The balance rebuilt from events must equal `balanceOf` for every tracked wallet at the same block.
+ * Public nodes keep only recent state, so each network is brought up to date right before it is asked.
+ */
+export async function reconcileBalances(c: Ctx): Promise<Gate> {
   let checked = 0, wrong = 0; const failed: string[] = [];
   for (const id of NETWORK_IDS) {
-    const n = NETWORKS[id], list = ledgers.filter((l) => l.network === id);
-    if (!list.length) continue;
+    const n = NETWORKS[id];
     try {
-      const [r] = await c.db.q('select min(scanned_to) as a, max(scanned_to) as b from wallets where chain_id = $1', [n.chainId]);
-      if (Number(r!.a) < 1) throw new Error('wallet history not read yet');
-      if (Number(r!.a) !== Number(r!.b)) throw new Error('not every wallet is complete to the same block');
-      const answers = await c.rpc.calls(n, list.map((l) => ({ to: n.susds, data: call.balanceOf(l.wallet) })), Number(r!.b) - 1);
-      list.forEach((l, i) => {
-        const rebuilt = l.transfers.reduce((s, t) => s + (t.to === l.wallet ? t.shares : 0n) - (t.from === l.wallet ? t.shares : 0n), 0n);
-        checked++; if (rebuilt !== uint(answers[i]!)) wrong++;
-      });
+      const [s] = await c.db.q('select cursor_block, head_block from streams where id = $1', [`tags:${id}`]);
+      if (!s || s.head_block === null || Number(s.cursor_block) < Number(s.head_block)) throw new Error('history still being read');
+      if (!(await syncTags(c, n)) || !(await syncTransfers(c, n))) throw new Error('history still being read');
+      const rows = await c.db.q(`select w.wallet, w.scanned_to,
+          (coalesce((select sum(shares) from transfers t where t.chain_id = w.chain_id and t.receiver = w.wallet), 0)
+         - coalesce((select sum(shares) from transfers t where t.chain_id = w.chain_id and t.sender = w.wallet), 0))::text as shares
+        from wallets w where w.chain_id = $1`, [n.chainId]);
+      if (!rows.length) continue;
+      const blocks = new Set(rows.map((r) => Number(r.scanned_to)));
+      if (blocks.size !== 1) throw new Error('not every wallet is complete to the same block');
+      const answers = await c.rpc.calls(n, rows.map((r) => ({ to: n.susds, data: call.balanceOf(r.wallet) })), [...blocks][0]! - 1);
+      rows.forEach((r, i) => { checked++; if (big(r.shares) !== uint(answers[i]!)) wrong++; });
     } catch (e) { failed.push(`${n.label}: ${(e as Error).message}`); }
   }
   const passed = checked > 0 && wrong === 0 && !failed.length;
   await record(c, 'balances', passed, { checked, wrong, failed });
-  return { name: 'Balances match the chain', passed, detail: failed.length ? failed.join('; ') : `${checked - wrong} of ${checked} wallet balances rebuilt from events equal the on-chain balance` };
+  return { name: 'Balances match the chain', passed, detail: [checked > 0 && `${checked - wrong} of ${checked} wallet balances rebuilt from events equal the on-chain balance`, ...failed].filter(Boolean).join('; ') };
+}
+
+type NodeLog = { address: string; topics: (string | null)[]; data: string; blockNumber: string; logIndex: string; transactionHash: string };
+/** A provider other than HyperSync: public nodes first, then the Blockscout explorer of that network. */
+async function secondSource(c: Ctx, n: Network, from: number, to: number): Promise<NodeLog[]> {
+  const f = tagFilters(n)[0]!, topics = f.topics.map((t) => (t.length ? t : null)); while (topics.at(-1) === null) topics.pop();
+  try { return await c.rpc.one(n, 'eth_getLogs', [{ address: f.address[0], topics, fromBlock: `0x${from.toString(16)}`, toBlock: `0x${(to - 1).toString(16)}` }]); }
+  catch (e) {
+    if (process.env.RPC_URL_TEMPLATE) throw e;
+    const q = new URLSearchParams({ module: 'logs', action: 'getLogs', address: f.address[0]!, fromBlock: String(from), toBlock: String(to - 1) });
+    f.topics.forEach((t, i) => { if (t.length) { q.set(`topic${i}`, t[0]!); if (i) q.set(`topic0_${i}_opr`, 'and'); } });
+    const res = await fetch(`${n.blockscout}/api?${q}`, { signal: AbortSignal.timeout(30_000) }), body = await res.json().catch(() => null);
+    if (!res.ok || !Array.isArray(body?.result)) throw new Error(`${(e as Error).message}; Blockscout answered ${res.status}`);
+    if (body.result.length >= 1000) throw new Error('Blockscout returned a cut-off list');
+    return body.result;
+  }
 }
 
 /** Compares stored events with a second provider in random windows, plus the busiest stored blocks. */
@@ -58,9 +80,8 @@ export async function crossCheckEvents(c: Ctx, windows = 12, span = 900): Promis
     for (const from of starts) {
       const to = Math.min(from + span, s.cursor);
       try {
-        const f = tagFilters(n)[0]!, topics = f.topics.map((t) => (t.length ? t : null)); while (topics.at(-1) === null) topics.pop();
-        const logs: any[] = await c.rpc.one(n, 'eth_getLogs', [{ address: f.address[0], topics, fromBlock: `0x${from.toString(16)}`, toBlock: `0x${(to - 1).toString(16)}` }]);
-        const theirs = logs.map((l) => ({ ...l, block: Number(l.blockNumber), logIndex: Number(l.logIndex) }))
+        const hex = (v: string) => (v === '0x' ? 0 : Number(v));
+        const theirs = (await secondSource(c, n, from, to)).map((l) => ({ ...l, topics: l.topics.filter((t): t is string => !!t), block: hex(l.blockNumber), logIndex: hex(l.logIndex) }))
           .filter((l) => { const t = decodeTag(n, { block: l.block, ts: 0, logIndex: l.logIndex, tx: l.transactionHash, address: l.address.toLowerCase(), topics: l.topics, data: l.data }); return t && isOsero(t.code); })
           .map((l) => `${l.block}:${l.logIndex}`).sort();
         const ours = (await c.db.q('select block_number, log_index from tag_events where chain_id = $1 and code = 3000 and block_number >= $2 and block_number < $3', [n.chainId, from, to])).map((r) => `${r.block_number}:${r.log_index}`).sort();
@@ -82,9 +103,9 @@ export function coverageGate(cov: Awaited<ReturnType<typeof coverage>>): Gate {
 }
 
 export async function publishCapital(c: Ctx): Promise<{ gates: Gate[]; snapshot: CapitalSnapshot | null }> {
-  const cov = await coverage(c.db), gates: Gate[] = [coverageGate(cov)];
+  const balances = await reconcileBalances(c), cov = await coverage(c.db), gates: Gate[] = [coverageGate(cov), balances];
+  await syncMarket(c).catch((e) => c.log(`note: savings-rate history not refreshed: ${(e as Error).message}`));
   const ledgers = await loadLedgers(c);
-  gates.push(await reconcileBalances(c, ledgers));
   const [ev] = await c.db.q("select passed, detail, ran_at from checks where name = 'events' and ran_at > now() - interval '72 hours' order by ran_at desc limit 1");
   gates.push(ev ? { name: 'A second source agrees', passed: ev.passed, detail: ev.passed ? `${ev.detail.compared} block windows compared, ${ev.detail.stored} Osero deposits identical in both` : (ev.detail.problems ?? []).slice(0, 3).join('; ') } : { name: 'A second source agrees', passed: false, detail: 'no comparison in the last 72 hours' });
   const [m] = await c.db.q("select payload from snapshots where kind = 'market' order by as_of desc limit 1");

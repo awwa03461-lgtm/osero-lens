@@ -12,7 +12,8 @@ const need = (k: string): string => { const v = process.env[k]; if (!v) { consol
 const log = (m: string) => console.log(`${new Date().toISOString().slice(11, 19)} ${m}`);
 
 async function main() {
-  const hs = new HyperSync({ token: need('ENVIO_API_TOKEN') }), rpc = new Rpc();
+  const deadline = Date.now() + flag('budget-minutes', 20) * 60_000, rpc = new Rpc();
+  const hs = new HyperSync({ token: need('ENVIO_API_TOKEN'), waitUntil: deadline, onWait: (s) => log(`rate budget used up, waiting ${s} seconds`) });
   if (command === 'doctor') {
     let bad = 0;
     for (const id of NETWORK_IDS) {
@@ -24,7 +25,7 @@ async function main() {
     process.exit(bad ? 1 : 0);
   }
   const db = await openPostgres(need('DATABASE_URL'));
-  const ctx: Ctx = { db, hs, rpc, log, deadline: Date.now() + flag('budget-minutes', 20) * 60_000, marketFrom: flag('market-from', 20_600_000) };
+  const ctx: Ctx = { db, hs, rpc, log, deadline, marketFrom: flag('market-from', 20_600_000) };
   try {
     if (command === 'migrate') { await migrate(db); log('Database is ready'); }
     else if (command === 'sync') {
