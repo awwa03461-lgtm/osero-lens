@@ -1,0 +1,31 @@
+name: Sync data
+# Hourly update. Each run continues from the last saved block, so a missed or cancelled run loses nothing.
+on:
+  schedule: [{ cron: '23 * * * *' }]
+  workflow_dispatch:
+    inputs:
+      minutes: { description: 'Time budget in minutes (use 300 for the first run)', default: '20' }
+permissions: { contents: read }
+concurrency: { group: osero-lens-data, cancel-in-progress: false }
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    env:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      ENVIO_API_TOKEN: ${{ secrets.ENVIO_API_TOKEN }}
+      RPC_ETHEREUM: ${{ secrets.RPC_ETHEREUM }}
+      RPC_BASE: ${{ secrets.RPC_BASE }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - name: Check connections
+        run: npm run doctor
+      - name: Sync
+        run: npx tsx src/indexer/cli.ts sync --budget-minutes="$MINUTES"
+        env: { MINUTES: "${{ inputs.minutes || '20' }}" }
+      - name: Coverage
+        if: always()
+        run: npm run coverage
