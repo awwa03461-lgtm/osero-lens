@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import { Fig, Out, Section } from '@/components/ui';
+import { Fig, Hero, KindTag, Out, Section } from '@/components/ui';
 import { CoverageTable, Gates } from '@/components/gates';
 import { getStatus } from '@/server/data';
 import { NETWORKS, NETWORK_IDS, HISTORY_START, FOUNDRY, VAULT_PLACES } from '@/lib/registry';
@@ -10,9 +10,8 @@ export const revalidate = 300;
 export default async function Method() {
   const st = await getStatus();
   return <>
-    <h1>Method</h1>
-    <p className="lead">What each number means, where it comes from, how it is checked and what it cannot tell you.</p>
-    <Section title="Reading the numbers"><ul className="key"><li><Fig>Solid line</Fig> read directly from a contract</li><li><Fig kind="reported">Dashed line</Fig> stated by someone else and not verified here</li><li><Fig kind="estimated">Dotted line</Fig> calculated by Osero Lens from public data, with the rules below</li></ul><p>A number that is missing says so. It is never replaced by a guess or an old value without its date.</p></Section>
+    <Hero title="Method" lead="What each number means, where it comes from, how it is checked and what it cannot tell you." />
+    <Section title="Reading the numbers"><ul className="key"><li><Fig>Solid line</Fig> read directly from a contract</li><li><Fig kind="reported">Dashed line</Fig> stated by someone else and not verified here</li><li><Fig kind="estimated">Dotted line</Fig> calculated by Osero Lens from public data, with the rules below</li></ul><p className="row" style={{ justifyContent: 'flex-start' }}><KindTag kind="onchain" /><KindTag kind="reported" /><KindTag kind="estimated" /><span>The same three words mark the large numbers.</span></p><p>A number that is missing says so. It is never replaced by a guess or an old value without its date.</p></Section>
     <Section title="Definitions"><table className="stack"><tbody>
       <tr><td>Attributed capital</td><td className="dim">sUSDS that entered with referral code 3000 and has not left, while the wallet&rsquo;s latest code on that network is 3000. Withdrawals and transfers remove the newest sUSDS first.</td></tr>
       <tr><td>Tagged balance</td><td className="dim">All sUSDS of a wallet whose latest code is 3000, including sUSDS that arrived by transfer.</td></tr>

@@ -1,0 +1,19 @@
+/** One small line-icon set, drawn for this site. */
+const P = {
+  home: 'M4 11l8-7 8 7v8.5a.5.5 0 0 1-.5.5H15v-6H9v6H4.500a.5.5 0 0 1-.5-.5z',
+  wallet: 'M18 7V5.500A1.500 1.500 0 0 0 16.500 4H6a2 2 0 0 0 0 4h13a1.500 1.500 0 0 1 1.500 1.500v9A1.500 1.500 0 0 1 19 20H6a2 2 0 0 1-2-2V6M20.500 12H17a2 2 0 0 0 0 4h3.500',
+  bars: 'M5 20v-7M12 20V4M19 20V9', layers: 'M12 3l9 4.800-9 4.800-9-4.800zM3 12.200l9 4.800 9-4.800M3 16.400l9 4.800 9-4.800',
+  pie: 'M12 3a9 9 0 1 0 9 9h-9zM16 3.900A9 9 0 0 1 20.100 8H16z', book: 'M12 6.500C10 5 7 4.500 3.500 4.500v14C7 18.500 10 19 12 20.500 14 19 17 18.500 20.500 18.500v-14C17 4.500 14 5 12 6.500zM12 6.500v14',
+  wave: 'M3 15c2-6 4-6 6-1s4 5 6-3 4-6 6-5', info: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 11v5.500M12 7.600v.1',
+  people: 'M9 11.500a3.500 3.500 0 1 0 0-7 3.500 3.500 0 0 0 0 7zM2.500 20c.3-3.800 2.900-6 6.500-6s6.200 2.200 6.500 6M16 4.900a3.500 3.500 0 0 1 0 6.200M18 14.600c2 .8 3.300 2.600 3.500 5.400',
+  drop: 'M12 3.500c3.500 4 6 7 6 10.500a6 6 0 0 1-12 0c0-3.500 2.500-6.500 6-10.500z', inflow: 'M12 4v11M7.500 10.500L12 15l4.500-4.500M4 19.500h16', clock: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7.500V12l3 2',
+  calendar: 'M5 5.500h14a1 1 0 0 1 1 1V19a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6.500a1 1 0 0 1 1-1zM4 10h16M8.500 3.500v4M15.500 3.500v4', shield: 'M12 3l7.500 3v5.500c0 4.500-3 7.700-7.500 9.500-4.500-1.800-7.500-5-7.500-9.500V6zM8.800 12l2.300 2.300 4.200-4.500',
+  search: 'M10.500 4a6.500 6.500 0 1 0 0 13 6.500 6.500 0 0 0 0-13zM15.300 15.300L20.500 20.500', close: 'M6 6l12 12M18 6L6 18', copy: 'M9 9h10v11H9zM15 9V4H5v11h4', check: 'M5 12.500l4.500 4.500L19 7.500',
+  out: 'M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5', refresh: 'M20 5v5h-5M4 19v-5h5M19.400 10A8 8 0 0 0 5.600 7.300M4.600 14a8 8 0 0 0 13.800 2.700', arrow: 'M5 12h14M13 6l6 6-6 6', menu: 'M4 7h16M4 12h16M4 17h16', bank: 'M4 10l8-6 8 6zM6 10v8M10 10v8M14 10v8M18 10v8M4 20.500h16', sprout: 'M12 20.500V11M12 13c0-4-2.500-6.500-8-6.500 0 4.500 2.500 7 8 6.500zM12 11c0-4 2.500-6.500 8-7 .3 5-2.500 7.500-8 7z',
+} as const;
+export type IconName = keyof typeof P;
+export const Icon = ({ n }: { n: IconName }) => <svg className="i" viewBox="0 0 24 24" aria-hidden="true"><path d={P[n]} /></svg>;
+/** The mark: a lens with a tide line in it. */
+export const Mark = () => <svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="16" fill="none" stroke="#1557ea" strokeWidth="6" /><path d="M8.500 22c4-4.500 7.500-4.500 11.500-1s7.500 3.500 11.500-1" fill="none" stroke="#2bbf80" strokeWidth="4" strokeLinecap="round" /></svg>;
+export const Hills = () => <svg viewBox="0 0 220 96" aria-hidden="true"><defs><linearGradient id="h1" x1="0" y1="0" x2="0" y2="1"><stop stopColor="#9fe3c1" stopOpacity=".85" /><stop offset="1" stopColor="#9fe3c1" stopOpacity=".12" /></linearGradient><linearGradient id="h2" x1="0" y1="0" x2="0" y2="1"><stop stopColor="#8fb4fb" stopOpacity=".7" /><stop offset="1" stopColor="#8fb4fb" stopOpacity=".1" /></linearGradient></defs><path d="M60 96C100 70 120 22 162 20s46 34 58 40v36z" fill="url(#h1)" /><path d="M0 96C30 40 52 42 78 58s50 18 82-8 44-14 60-6v52z" fill="url(#h2)" /></svg>;
+export const Waves = () => <svg className="waves" viewBox="0 0 560 150" preserveAspectRatio="xMaxYMin slice" aria-hidden="true"><defs><linearGradient id="w1" x1="0" y1="0" x2="1" y2="0"><stop stopColor="#8fb4fb" stopOpacity="0" /><stop offset="1" stopColor="#8fb4fb" stopOpacity=".42" /></linearGradient><linearGradient id="w2" x1="0" y1="0" x2="1" y2="0"><stop stopColor="#7ed9ac" stopOpacity="0" /><stop offset="1" stopColor="#7ed9ac" stopOpacity=".5" /></linearGradient></defs><path d="M60 0c60 52 150 74 250 46S460 40 560 96V0z" fill="url(#w1)" /><path d="M250 0c60 26 110 58 190 48s90-22 120-20V0z" fill="url(#w2)" /></svg>;

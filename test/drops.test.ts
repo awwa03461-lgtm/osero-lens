@@ -24,6 +24,13 @@ describe('published worked numbers', () => {
     expect(hold(500, 180)).toBeCloseTo(116_850, 4);
     expect(hold(10_000, 10)).toBeCloseTo(101_500, 4);
   });
+  it('agrees with the two examples in the official announcement of 22 December 2026', () => {
+    const D = fromDay('2026-12-22'), Y = 'gousdc:ethereum' as const;
+    const late = computeDrops([{ t: D + 15 * 3600, key: S, kind: 'tag' }, { t: D + 15 * 3600, key: S, kind: 'in', units: 150 }], { until: D + 2 * DAY, usdPerUnit: usd }).days;
+    expect(late.map((d) => [d.eligible, d.countedUsd, d.drops])).toEqual([[false, 56.25, 0], [true, 150, 150]]); // $150 at 15:00 averages about $56
+    const both = computeDrops([{ t: D, key: S, kind: 'tag' }, { t: D, key: S, kind: 'in', units: 60 }, { t: D, key: Y, kind: 'tag' }, { t: D, key: Y, kind: 'in', units: 60 }], { until: D + DAY, usdPerUnit: usd, leverage: () => 1 }).days;
+    expect(both[0]).toMatchObject({ eligible: true, countedUsd: 120 }); // $60 in Savings and $60 in Yield+
+  });
   it('tenure is 1.10x after 30 eligible days and 2.00x after 300', () => {
     expect(tenure(30)).toBeCloseTo(1.1, 12); expect(tenure(300)).toBe(2); expect(tenure(900)).toBe(2);
   });

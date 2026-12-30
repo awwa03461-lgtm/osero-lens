@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { Out, Section } from '@/components/ui';
+import { Hero, Out, Section } from '@/components/ui';
 import { RULES_1_0, RULES_1_1, type PlaceId } from '@/lib/drops/rules';
 import { date } from '@/lib/format';
 export const metadata: Metadata = { title: 'Rulebook', description: 'Osero Drops rules 1.0 and 1.1 in plain words, side by side.' };
@@ -10,8 +10,7 @@ const from = (d: string | null) => (d ? date(d) : 'Does not count');
 export const revalidate = 3600;
 export default function Rules() {
   return <>
-    <h1>Rulebook</h1>
-    <p className="lead">How Osero counts Drops, in plain words. Both published versions are kept apart, and Osero Lens applies each one only to the days it covers.</p>
+    <Hero title="Rulebook" lead="How Osero counts Drops, in plain words. Both published versions are kept apart, and Osero Lens applies each one only to the days it covers." />
     <Section title="Which version applies" note="Read in full on 30 December 2026.">
       <ul className="time"><li><h3>{date('2026-06-29')}: Season 1 starts</h3><p className="dim">First day that can collect Drops. No end date is set.</p></li><li><h3>{date(RULES_1_0.effectiveFrom)}: version 1.0</h3><p className="dim">First published terms. They also describe the days since 29 June. <Out href={RULES_1_0.url}>Read 1.0</Out></p></li><li className={new Date().toISOString().slice(0, 10) < RULES_1_1.effectiveFrom ? 'next' : undefined}><h3>{date(RULES_1_1.effectiveFrom)}: version 1.1</h3><p className="dim">Changes how Yield+ counts. <Out href={RULES_1_1.url}>Read 1.1</Out></p></li></ul>
     </Section>
@@ -24,7 +23,7 @@ export default function Rules() {
       </tbody></table>
     </Section>
     <Section title="The formula">
-      <p className="state" style={{ fontSize: 'clamp(20px,2.6vw,28px)' }}>Drops per day = average dollars that day × tenure × place multiplier</p>
+      <p className="formula">Drops per day = average dollars that day × tenure × place multiplier</p>
       <ul><li><strong>Average dollars.</strong> The balance is averaged over the whole UTC day. A deposit at noon counts for half that day.</li><li><strong>$100 minimum.</strong> Below $100 on average across all places and networks, the day collects nothing and tenure pauses. Yield+ counts here without leverage.</li><li><strong>Tenure.</strong> Starts at 1.00x and grows by 0.10 every 30 eligible days, up to 2.00x after {RULES_1_1.eligibleDaysToMax} days. Every deposit has its own clock.</li><li><strong>Newest leaves first.</strong> A withdrawal removes the newest deposit first, so older deposits keep their tenure.</li><li><strong>Moving restarts.</strong> A move to another network or product starts again at 1.00x.</li></ul>
       <p><Link href="/drops">Try it in the Drops Lab</Link></p>
     </Section>

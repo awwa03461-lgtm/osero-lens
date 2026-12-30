@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import { AsOf, Csv, Out, Section } from '@/components/ui';
+import { Csv, Hero, Out, Section, Updated } from '@/components/ui';
 import { getDrift } from '@/server/data';
 import { WATCHED } from '@/lib/drift';
 import { date } from '@/lib/format';
@@ -9,9 +9,7 @@ const WORD = { differs: 'Differs', agrees: 'Agrees', unknown: 'Unknown' } as con
 export default async function Drift() {
   const d = await getDrift(), n = d.rows.filter((r) => r.status === 'differs').length;
   return <>
-    <h1>Drift Watch</h1>
-    <p className="lead">Documentation ages. This page puts what Osero&rsquo;s pages say next to what the chain says. A difference usually means a page is behind, not that something is wrong.</p>
-    {d.chainAsOf && <AsOf at={d.chainAsOf} />}
+    <Hero title="Drift Watch" lead="Documentation ages. This page puts what Osero’s pages say next to what the chain says. A difference usually means a page is behind, not that something is wrong.">{d.chainAsOf && <Updated at={d.chainAsOf} />}</Hero>
     <Section title={d.chainAsOf ? `${n} of ${d.rows.length} differ` : 'Comparison'} note={d.chainAsOf ? 'Osero’s own docs say the chain is right when the two disagree.' : 'The chain could not be read, so nothing is compared.'}>
       <table className="stack"><thead><tr><th>Topic</th><th>Documentation</th><th>Chain</th><th>Result</th></tr></thead><tbody>{d.rows.map((r) => <tr key={r.id}><td>{r.topic}</td><td data-l="Documentation">{r.documented}<span className="small"><Out href={r.source.url}>{r.source.label}</Out>{r.readAt && `, read ${date(r.readAt)}`}</span></td><td data-l="Chain">{r.observed}</td><td data-l="Result"><span className={`st ${r.status}`}>{WORD[r.status]}</span></td></tr>)}</tbody></table>
       <p className="links"><Csv name="drift" /></p>
