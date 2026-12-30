@@ -1,0 +1,40 @@
+{
+  "name": "osero-lens",
+  "version": "1.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "vectors": "python3 scripts/make_vectors.py",
+    "doctor": "tsx src/indexer/cli.ts doctor",
+    "db:migrate": "tsx src/indexer/cli.ts migrate",
+    "backfill": "tsx src/indexer/cli.ts sync --budget-minutes=300",
+    "sync": "tsx src/indexer/cli.ts sync --budget-minutes=20",
+    "verify": "tsx src/indexer/cli.ts verify",
+    "coverage": "tsx src/indexer/cli.ts coverage"
+  },
+  "dependencies": {
+    "next": "^16.5.3",
+    "postgres": "^4.4.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "server-only": "^0.0.1"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.6.4",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "tsx": "^4.23.18",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
+  }
+}
