@@ -11,6 +11,10 @@ const LABELS: Record<string, [string, Destination | null]> = {
   [F.vaultBase.toLowerCase()]: ['USDC Prime vault, Base', 'base-vault'], [F.vaultEthereum.toLowerCase()]: ['USDC Prime vault, Ethereum', 'ethereum-vault'],
   [F.testFacility.toLowerCase()]: ['Test NFAT Facility', 'test-facility'], [F.testFacilityProxy.toLowerCase()]: ['Test facility proxy', 'test-proxy'],
   '0xc02ab1a5eaa8d1b114ef786d9bde108cd4364359': ['SparkLend USDS', 'sparklend'],
+  '0xd0bb61b34771146e31055f20f329cdf97429f889': ['Sky credit line (allocator buffer)', null],
+  '0x3225737a9bbb6473cb4a45b7244aca2befdb276a': ['Sky DAI to USDS converter', null],
+  '0x37305b1cd40574e4c5ce33f8e8306be057fd7341': ['Sky PSM (swap to or from USDC)', null],
+  '0xfd78ee919681417d192449715b2594ab58f5d002': ['Circle CCTP bridge', null],
 };
 export const movementFilters = (id: 'ethereum' | 'base'): LogFilter[] => {
   const proxy = [pad(id === 'ethereum' ? F.proxyEthereum : F.proxyBase)];

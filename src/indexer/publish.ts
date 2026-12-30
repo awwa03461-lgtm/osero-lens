@@ -57,7 +57,7 @@ type NodeLog = { address: string; topics: (string | null)[]; data: string; block
 /** A provider other than HyperSync: public nodes first, then the Blockscout explorer of that network. */
 async function secondSource(c: Ctx, n: Network, from: number, to: number): Promise<NodeLog[]> {
   const f = tagFilters(n)[0]!, topics = f.topics.map((t) => (t.length ? t : null)); while (topics.at(-1) === null) topics.pop();
-  try { return await c.rpc.one(n, 'eth_getLogs', [{ address: f.address[0], topics, fromBlock: `0x${from.toString(16)}`, toBlock: `0x${(to - 1).toString(16)}` }]); }
+  try { return await c.rpc.logs(n, { address: f.address[0]!, topics }, from, to - 1, c.deadline); }
   catch (e) {
     if (process.env.RPC_URL_TEMPLATE) throw e;
     const q = new URLSearchParams({ module: 'logs', action: 'getLogs', address: f.address[0]!, fromBlock: String(from), toBlock: String(to - 1) });
@@ -69,30 +69,43 @@ async function secondSource(c: Ctx, n: Network, from: number, to: number): Promi
   }
 }
 
-/** Compares stored events with a second provider in random windows, plus the busiest stored blocks. */
+/**
+ * Compares stored events with a second provider in random windows, half of them around known Osero deposits.
+ * Any difference fails. A window nobody could answer is not a difference, but it is counted and shown,
+ * and every network needs an answer for at least three quarters of its windows and for one known deposit.
+ */
 export async function crossCheckEvents(c: Ctx, windows = 12, span = 900): Promise<Gate> {
-  let compared = 0, stored = 0; const problems: string[] = [];
+  let compared = 0, stored = 0, asked = 0; const differences: string[] = [], thin: string[] = [], unanswered: string[] = [];
   for (const s of await coverage(c.db)) {
     const n = byChain(s.chainId);
-    if (s.cursor - s.start < span) { problems.push(`${n.label}: not enough history yet`); continue; }
-    const known = await c.db.q('select block_number from tag_events where chain_id = $1 and code = 3000 order by random() limit $2', [n.chainId, windows / 2]);
+    if (s.cursor - s.start < span) { thin.push(`${n.label}: not enough history yet`); continue; }
+    const known = await c.db.q('select block_number from tag_events where chain_id = $1 and code = 3000 and block_number < $3 order by random() limit $2', [n.chainId, Math.floor(windows / 2), s.cursor]);
     const starts = [...known.map((k) => Math.max(s.start, Number(k.block_number) - 5)), ...Array.from({ length: windows - known.length }, () => s.start + Math.floor(Math.random() * (s.cursor - s.start - span)))];
+    let answered = 0, deposits = 0, reason = '';
     for (const from of starts) {
-      const to = Math.min(from + span, s.cursor);
-      try {
-        const hex = (v: string) => (v === '0x' ? 0 : Number(v));
-        const theirs = (await secondSource(c, n, from, to)).map((l) => ({ ...l, topics: l.topics.filter((t): t is string => !!t), block: hex(l.blockNumber), logIndex: hex(l.logIndex) }))
-          .filter((l) => { const t = decodeTag(n, { block: l.block, ts: 0, logIndex: l.logIndex, tx: l.transactionHash, address: l.address.toLowerCase(), topics: l.topics, data: l.data }); return t && isOsero(t.code); })
-          .map((l) => `${l.block}:${l.logIndex}`).sort();
-        const ours = (await c.db.q('select block_number, log_index from tag_events where chain_id = $1 and code = 3000 and block_number >= $2 and block_number < $3', [n.chainId, from, to])).map((r) => `${r.block_number}:${r.log_index}`).sort();
-        compared++; stored += ours.length;
-        if (theirs.join() !== ours.join()) problems.push(`${n.label} ${from}-${to}: ${ours.length} stored, ${theirs.length} at the second source`);
-      } catch (e) { problems.push(`${n.label} ${from}: ${(e as Error).message}`); }
+      const to = Math.min(from + span, s.cursor); asked++;
+      const hex = (v: string) => (v === '0x' ? 0 : Number(v));
+      let raw: NodeLog[];
+      try { raw = await secondSource(c, n, from, to); } catch (e) { reason = (e as Error).message; continue; }
+      const theirs = raw.map((l) => ({ ...l, topics: l.topics.filter((t): t is string => !!t), block: hex(l.blockNumber), logIndex: hex(l.logIndex) }))
+        .filter((l) => { const t = decodeTag(n, { block: l.block, ts: 0, logIndex: l.logIndex, tx: l.transactionHash, address: l.address.toLowerCase(), topics: l.topics, data: l.data }); return t && isOsero(t.code); })
+        .map((l) => `${l.block}:${l.logIndex}`).sort();
+      const ours = (await c.db.q('select block_number, log_index from tag_events where chain_id = $1 and code = 3000 and block_number >= $2 and block_number < $3', [n.chainId, from, to])).map((r) => `${r.block_number}:${r.log_index}`).sort();
+      answered++; deposits += ours.length;
+      if (theirs.join() !== ours.join()) differences.push(`${n.label} ${from}-${to}: ${ours.length} stored, ${theirs.length} at the second source`);
     }
+    compared += answered; stored += deposits;
+    c.log(`second source, ${n.label}: ${answered} of ${starts.length} windows answered, ${deposits} Osero deposits compared${reason ? `. Last refusal: ${reason}` : ''}`);
+    if (answered < starts.length) unanswered.push(n.label);
+    if (answered < Math.ceil(starts.length * 0.75) || (known.length && !deposits)) thin.push(`${n.label}: the second source answered only ${answered} of ${starts.length} windows`);
   }
-  const passed = compared > 0 && !problems.length;
-  await record(c, 'events', passed, { compared, stored, problems: problems.slice(0, 20) });
-  return { name: 'A second source agrees', passed, detail: passed ? `${compared} block windows compared, ${stored} Osero deposits identical in both` : problems.slice(0, 3).join('; ') || 'nothing compared yet' };
+  const problems = [...differences, ...thin], passed = compared > 0 && !problems.length;
+  await record(c, 'events', passed, { compared, asked, stored, unanswered, problems: problems.slice(0, 20) });
+  return eventsGate(passed, { compared, asked, stored, problems });
+}
+function eventsGate(passed: boolean, d: { compared: number; asked?: number; stored: number; problems?: string[] }): Gate {
+  const windows = d.asked && d.asked > d.compared ? `${d.compared} of ${d.asked} block windows compared (the rest got no answer)` : `${d.compared} block windows compared`;
+  return { name: 'A second source agrees', passed, detail: passed ? `${windows}, ${d.stored} Osero deposits identical in both` : (d.problems ?? []).slice(0, 3).join('; ') || 'nothing compared yet' };
 }
 
 export function coverageGate(cov: Awaited<ReturnType<typeof coverage>>): Gate {
@@ -107,7 +120,7 @@ export async function publishCapital(c: Ctx): Promise<{ gates: Gate[]; snapshot:
   await syncMarket(c).catch((e) => c.log(`note: savings-rate history not refreshed: ${(e as Error).message}`));
   const ledgers = await loadLedgers(c);
   const [ev] = await c.db.q("select passed, detail, ran_at from checks where name = 'events' and ran_at > now() - interval '72 hours' order by ran_at desc limit 1");
-  gates.push(ev ? { name: 'A second source agrees', passed: ev.passed, detail: ev.passed ? `${ev.detail.compared} block windows compared, ${ev.detail.stored} Osero deposits identical in both` : (ev.detail.problems ?? []).slice(0, 3).join('; ') } : { name: 'A second source agrees', passed: false, detail: 'no comparison in the last 72 hours' });
+  gates.push(ev ? eventsGate(ev.passed, ev.detail) : { name: 'A second source agrees', passed: false, detail: 'no comparison in the last 72 hours' });
   const [m] = await c.db.q("select payload from snapshots where kind = 'market' order by as_of desc limit 1");
   let snapshot: CapitalSnapshot | null = null, asOf = Math.floor(Date.now() / 1000);
   if (m && ledgers.length) {

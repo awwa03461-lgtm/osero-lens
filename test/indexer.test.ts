@@ -4,6 +4,7 @@ import { migrate, type Db } from '../src/server/db';
 import { coverage, repairGaps, syncAll, syncTags, type Ctx } from '../src/indexer/sync';
 import { crossCheckEvents, publishCapital } from '../src/indexer/publish';
 import { NETWORKS } from '../src/lib/registry';
+import { Rpc } from '../src/lib/sources/rpc';
 import { FakeChain, addr, E18, ZERO } from './chain';
 
 const { ethereum: eth, base } = NETWORKS;
@@ -81,5 +82,42 @@ describe('history engine', () => {
   it('blocks publishing when the second source sees more', async () => {
     await syncAll(c); await db.q('delete from tag_events where block_number = 2400');
     const g = await crossCheckEvents(c, 60); expect(g.passed).toBe(false);
+  });
+});
+
+describe('second source on free nodes', () => {
+  const run = async (answer: (url: string, from: number, to: number) => string | null) => {
+    delete process.env.RPC_URL_TEMPLATE; const calls: [string, number, number][] = [];
+    const rpc = new Rpc({ pauseMs: 1, fetch: (async (u: any, i: any) => {
+      const f = JSON.parse(i.body)[0].params[0], from = Number(f.fromBlock), to = Number(f.toBlock), url = String(u); calls.push([new URL(url).hostname, from, to]);
+      const e = answer(url, from, to);
+      return new Response(JSON.stringify([e ? { id: 0, error: { message: e } } : { id: 0, result: chain.select(base, from, to + 1, [{ address: f.address, topics: f.topics }]).map((l) => l.block) }]), { status: e?.startsWith('Archive') ? 403 : 200 });
+    }) as typeof fetch });
+    const f = { address: base.psm!.toLowerCase(), topics: [] };
+    return { calls, ask: (from = 2000, to = 2899) => rpc.logs(base, f, from, to) };
+  };
+  const covers = (calls: [string, number, number][], from: number, to: number) => { let at = from; for (const [, a, b] of calls) { expect(a).toBe(at); at = b + 1; } expect(at).toBe(to + 1); };
+  it('moves on from a node without old blocks and reads in pieces of 100', async () => {
+    const { calls, ask } = await run((u, a, b) => (u.includes('publicnode') ? 'Archive requests require a token' : u.includes('drpc') && b - a + 1 > 100 ? 'ranges over 100 blocks are not supported' : null));
+    expect(await ask()).toEqual([2310, 2400, 2500]);
+    const d = calls.filter((x) => x[0] === 'base.drpc.org'); expect(d).toHaveLength(9); covers(d, 2000, 2899);
+  });
+  it('waits when a node is busy and never repeats or drops a piece', async () => {
+    let busy = 0; const { ask } = await run((u) => (u.includes('publicnode') ? 'Archive' : busy++ % 3 < 2 ? 'request limit reached' : null));
+    expect(await ask()).toEqual([2310, 2400, 2500]);
+  });
+  it('narrows the range when told it is too wide', async () => {
+    const { ask } = await run((u, a, b) => (u.includes('base.org') && b - a + 1 <= 40 ? null : u.includes('base.org') ? 'block range is too large' : 'Archive'));
+    expect(await ask()).toEqual([2310, 2400, 2500]);
+  });
+  it('fails when nobody answers instead of returning an empty list', async () => { await expect((await run(() => 'Archive')).ask()).rejects.toThrow('Base nodes failed'); });
+  it('tolerates a few silent windows, says so, but not many', async () => {
+    await syncAll(c); const real = c.rpc.logs.bind(c.rpc); let k = 0;
+    c.rpc.logs = async (...a) => { if (++k % 8 === 0) throw new Error('silent'); return real(...a); };
+    const some = await crossCheckEvents(c, 12);
+    expect(some.passed).toBe(true); expect(some.detail).toContain('the rest got no answer');
+    expect((await publishCapital(c)).gates.find((g) => g.name === some.name)).toEqual(some);
+    c.rpc.logs = async (...a) => { if (++k % 2) throw new Error('silent'); return real(...a); };
+    expect((await crossCheckEvents(c, 12)).passed).toBe(false);
   });
 });

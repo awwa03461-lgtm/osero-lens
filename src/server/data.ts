@@ -55,15 +55,17 @@ export const getStatus = unstable_cache(async (): Promise<Maybe<{ gates: Gate[];
 export const getMovements = unstable_cache(async (): Promise<Maybe<Movements>> => {
   const s = await latest<Movements>('movements');
   return s ? { ok: true, value: s.payload, asOf: s.asOf } : { ok: false, reason: 'Transfers appear after the first sync.' };
-}, ['movements-v1'], { revalidate: 600 });
+}, ['movements-v2'], { revalidate: 600 });
 export async function getMarket(): Promise<MarketData | null> { return (await latest<MarketData>('market'))?.payload ?? null; }
 
 export const getDebtHistory = unstable_cache(async (): Promise<{ day: string; debt: number; line: number; placed: number }[]> => {
   const pending = siteDb(); if (!pending) return [];
   try {
-    return (await (await pending).q("select to_char(as_of at time zone 'UTC','YYYY-MM-DD') as day, payload from snapshots where kind = 'foundry' order by as_of")).map((r) => ({ day: r.day, debt: r.payload.debt, line: r.payload.line, placed: r.payload.total }));
+    // Several readings can exist for one day until the next clean-up. The latest one of each day counts.
+    const rows = (await (await pending).q("select to_char(as_of at time zone 'UTC','YYYY-MM-DD') as day, payload from snapshots where kind = 'foundry' order by as_of")).map((r) => ({ day: r.day, debt: r.payload.debt, line: r.payload.line, placed: r.payload.total }));
+    return [...new Map(rows.map((r) => [r.day as string, r])).values()];
   } catch (e) { quiet('debt history', e); return []; }
-}, ['debt-history-v1'], { revalidate: 3600 });
+}, ['debt-history-v2'], { revalidate: 3600 });
 
 export const getDrift = unstable_cache(async () => {
   const pages: Partial<Record<WatchedId, PageFacts & { readAt: string }>> = {}, changes: { id: string; label: string; url: string; firstSeen: string; lastSeen: string; versions: number }[] = [];
